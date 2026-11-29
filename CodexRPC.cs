@@ -20,10 +20,13 @@ static class Program
         if (Array.IndexOf(args, "--status") >= 0)
         {
             var snapshot = new SessionActivity().Read();
-            Console.WriteLine(snapshot.Limits);
-            foreach (var turn in snapshot.Turns)
-                Console.WriteLine(turn.Project + " | " + turn.Started + " | " + turn.Work + " | " +
-                    turn.ModelLabel + " | " + turn.ActiveAgents);
+            using (var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)))
+            {
+                output.WriteLine(snapshot.Limits);
+                foreach (var turn in snapshot.Turns)
+                    output.WriteLine(turn.Project + " | " + turn.Started + " | " + turn.Work + " | " +
+                        turn.ModelLabel + " | " + turn.ActiveAgents);
+            }
             return;
         }
 
@@ -45,6 +48,8 @@ sealed class Tray : ApplicationContext
     const string AppName = "Codex RPC";
     readonly NotifyIcon icon;
     readonly Icon artwork;
+    readonly Icon inactiveArtwork;
+    readonly Func<bool> codexRunning;
     readonly ContextMenuStrip menu = new ContextMenuStrip();
     readonly ToolStripMenuItem status = new ToolStripMenuItem { Enabled = false };
     readonly ToolStripMenuItem projects = new ToolStripMenuItem("Активные проекты");
@@ -63,11 +68,19 @@ sealed class Tray : ApplicationContext
     int projectIndex;
     string projectList;
     string menuSnapshot;
+    bool? wasRunning;
 
-    public Tray(bool registerStartup)
+    public Tray(bool registerStartup, Func<bool> codexRunning = null)
     {
+        this.codexRunning = codexRunning ?? IsCodexRunning;
         artwork = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        icon = new NotifyIcon { Icon = artwork ?? SystemIcons.Application, ContextMenuStrip = menu };
+        using (var source = typeof(Tray).Assembly.GetManifestResourceStream("InactiveTrayIcon"))
+            inactiveArtwork = new Icon(source, SystemInformation.SmallIconSize);
+        wasRunning = this.codexRunning();
+        icon = new NotifyIcon {
+            Icon = wasRunning.Value ? artwork ?? SystemIcons.Application : inactiveArtwork,
+            ContextMenuStrip = menu
+        };
         menu.Items.AddRange(new ToolStripItem[] {
             status, projects, limits, new ToolStripSeparator(), pause, startup, new ToolStripSeparator(),
             new ToolStripMenuItem("Выход", null, (sender, args) => ExitThread())
@@ -98,7 +111,7 @@ sealed class Tray : ApplicationContext
             }
         }
         catch (Exception error) { StartupError(error); }
-        ShowStatus("Подключение к Discord…");
+        ShowStatus(wasRunning.Value ? "Подключение к Discord…" : "Codex закрыт");
         icon.Visible = true;
         timer.Tick += Update;
         timer.Start();
@@ -128,10 +141,28 @@ sealed class Tray : ApplicationContext
 
     async void Update(object sender, EventArgs args)
     {
-        if (busy || paused || stopping) return;
+        if (busy || stopping) return;
         busy = true;
         try
         {
+            bool running = codexRunning();
+            if (wasRunning != running)
+            {
+                icon.Icon = running ? artwork ?? SystemIcons.Application : inactiveArtwork;
+                wasRunning = running;
+            }
+            if (!running)
+            {
+                Disconnect(true);
+                ShowProjects(new ActivitySnapshot { Turns = new Turn[0], Limits = "" });
+                ShowStatus("Codex закрыт");
+                return;
+            }
+            if (paused)
+            {
+                ShowStatus("На паузе");
+                return;
+            }
             var snapshot = await Task.Run(() => sessions.Read());
             if (stopping || paused) return;
             ShowProjects(snapshot);
@@ -182,6 +213,13 @@ sealed class Tray : ApplicationContext
             ShowStatus("Не удалось обновить статус");
         }
         finally { busy = false; }
+    }
+
+    static bool IsCodexRunning()
+    {
+        var processes = System.Diagnostics.Process.GetProcessesByName("codex");
+        foreach (var process in processes) process.Dispose();
+        return processes.Length > 0;
     }
 
     void ShowProjects(ActivitySnapshot snapshot)
@@ -285,6 +323,7 @@ sealed class Tray : ApplicationContext
             icon.Dispose();
             menu.Dispose();
             if (artwork != null) artwork.Dispose();
+            inactiveArtwork.Dispose();
         }
         base.Dispose(disposing);
     }

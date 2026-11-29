@@ -53,6 +53,7 @@ sealed class SessionActivity
     sealed class Log
     {
         public long Offset;
+        public long Observed;
         public DateTime Created;
         public string TurnId;
         public readonly Turn Turn = new Turn();
@@ -60,7 +61,8 @@ sealed class SessionActivity
     }
 
     readonly string root = Path.Combine(Environment.GetEnvironmentVariable("CODEX_HOME") ??
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex"), "sessions");
+        Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE") ??
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex"), "sessions");
     readonly Dictionary<string, Log> logs = new Dictionary<string, Log>();
     readonly Dictionary<int, Limit> knownLimits = new Dictionary<int, Limit>();
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
@@ -70,51 +72,52 @@ sealed class SessionActivity
 
     public ActivitySnapshot Read()
     {
-        var cutoff = DateTime.UtcNow.AddMinutes(-30);
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var cutoff = now - 30 * 60;
         var seen = new HashSet<string>();
         if (Directory.Exists(root))
         {
-            var files = Directory.EnumerateFiles(root, "*.jsonl", SearchOption.AllDirectories)
-                .Select(path => new FileInfo(path)).OrderByDescending(info => info.LastWriteTimeUtc).ToArray();
-            foreach (var info in files)
+            foreach (var path in Directory.EnumerateFiles(root, "*.jsonl", SearchOption.AllDirectories))
             {
-                bool recent = info.LastWriteTimeUtc >= cutoff;
-                if (!recent && knownLimits.Values.Any(limit => limit.Reset > now)) break;
                 try
                 {
-                    Log log;
-                    if (!logs.TryGetValue(info.FullName, out log) || log.Offset > info.Length ||
-                        log.Created != info.CreationTimeUtc)
+                    using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+                        FileShare.ReadWrite | FileShare.Delete))
                     {
-                        log = new Log { Created = info.CreationTimeUtc };
-                        logs[info.FullName] = log;
+                        var created = File.GetCreationTimeUtc(path);
+                        var length = stream.Length;
+                        Log log;
+                        if (!logs.TryGetValue(path, out log) || log.Offset > length || log.Created != created)
+                        {
+                            log = new Log { Created = created };
+                            logs[path] = log;
+                        }
+                        seen.Add(path);
+                        if (log.Offset < length) ReadAppend(stream, log, length);
+                        foreach (var limit in log.Limits.Values)
+                        {
+                            Limit old;
+                            if (!knownLimits.TryGetValue(limit.Window, out old) || old.Observed < limit.Observed)
+                                knownLimits[limit.Window] = limit;
+                        }
                     }
-                    if (log.Offset < info.Length) ReadAppend(info.FullName, log);
-                    foreach (var limit in log.Limits.Values)
-                    {
-                        Limit old;
-                        if (!knownLimits.TryGetValue(limit.Window, out old) || old.Observed < limit.Observed)
-                            knownLimits[limit.Window] = limit;
-                    }
-                    if (recent) seen.Add(info.FullName);
                 }
                 catch (FileNotFoundException) { }
                 catch (DirectoryNotFoundException) { }
                 catch (IOException) { }
-                if (!recent) break;
             }
         }
         foreach (var path in logs.Keys.Where(path => !seen.Contains(path)).ToArray()) logs.Remove(path);
-        var active = logs.Values.Select(log => log.Turn).Where(turn => turn.Started > 0).ToArray();
+        var active = logs.Values.Where(log => log.Observed >= cutoff && log.Turn.Started > 0)
+            .Select(log => log.Turn).ToArray();
         var latest = logs.Values.Select(log => log.Turn).Where(turn => !string.IsNullOrEmpty(turn.Id))
             .GroupBy(turn => turn.Id).ToDictionary(group => group.Key, group => group.OrderByDescending(turn => turn.Started).First());
         var roots = active.Where(turn => string.IsNullOrEmpty(turn.Parent) ||
-            !latest.ContainsKey(turn.Parent) || latest[turn.Parent].Started == 0).ToArray();
+            !latest.ContainsKey(turn.Parent) || !active.Contains(latest[turn.Parent])).ToArray();
         foreach (var turn in active)
         {
             var agents = new HashSet<string>(turn.Agents);
-            agents.RemoveWhere(id => latest.ContainsKey(id) && latest[id].Started == 0);
+            agents.RemoveWhere(id => latest.ContainsKey(id) && !active.Contains(latest[id]));
             foreach (var child in active.Where(child => child.Parent != null && child.Parent == turn.Id &&
                 !string.IsNullOrEmpty(child.Id)))
                 agents.Add(child.Id);
@@ -132,15 +135,15 @@ sealed class SessionActivity
         };
     }
 
-    void ReadAppend(string path, Log log)
+    void ReadAppend(FileStream stream, Log log, long length)
     {
-        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
         using (var line = new MemoryStream())
         {
             stream.Position = log.Offset;
             var buffer = new byte[65536];
             int count;
-            while ((count = stream.Read(buffer, 0, buffer.Length)) > 0)
+            while (stream.Position < length &&
+                (count = stream.Read(buffer, 0, (int)Math.Min(buffer.Length, length - stream.Position))) > 0)
             {
                 int start = 0;
                 for (int i = 0; i < count; i++)
@@ -170,6 +173,7 @@ sealed class SessionActivity
         if (q == null) return;
         var turn = log.Turn;
         var type = Str(q, "type");
+        log.Observed = Math.Max(log.Observed, Time(item));
         switch (Str(item, "type"))
         {
             case "session_meta":
