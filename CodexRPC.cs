@@ -43,6 +43,8 @@ static class Program
 
 sealed class Tray : ApplicationContext
 {
+    const string CodexArtworkUrl = "https://cdn.discordapp.com/app-icons/1576673497202163781/d3c9fd872c3bde0c63943fb1fdd45976.png";
+    const string ModelArtworkUrl = "https://raw.githubusercontent.com/AfonasGa/CodexRP/main/chatgpt-white.png";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string SettingsKey = @"Software\CodexRPC";
     const string AppName = "Codex RPC";
@@ -268,11 +270,13 @@ sealed class Tray : ApplicationContext
         var turn = snapshot.Turns[index];
         string position = snapshot.Turns.Length > 1 ? " [" + (index + 1) + "/" + snapshot.Turns.Length + "]" : "";
         activity["details"] = TrimText(turn.Project, 52) + position + " · " + TrimText(turn.Work, 60);
-        activity["state"] = string.Join(" · ", new[] {
-            TrimText(turn.ModelLabel, 48),
-            "Субагенты: " + turn.ActiveAgents,
-            snapshot.Limits.Length > 0 ? "Осталось: " + snapshot.Limits : "Лимиты: нет данных"
-        }.Where(part => part.Length > 0));
+        activity["state"] = snapshot.Limits.Length > 0 ? "Осталось: " + snapshot.Limits : "Лимиты: нет данных";
+        activity["assets"] = new Dictionary<string, object> {
+            { "large_image", CodexArtworkUrl },
+            { "small_image", ModelArtworkUrl },
+            { "small_text", TrimText(string.IsNullOrEmpty(turn.ModelLabel) ? "Модель: нет данных" :
+                "Модель: " + turn.ModelLabel, 99) + " · Субагенты: " + turn.ActiveAgents }
+        };
         activity["timestamps"] = new { start = turn.Started };
         return activity;
     }

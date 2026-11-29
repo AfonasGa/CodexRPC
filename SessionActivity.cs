@@ -23,7 +23,10 @@ sealed class Turn
         }
     }
 
-    public string Work { get { return File ?? Operation ?? "Работает над задачей"; } }
+    public string Work
+    {
+        get { return File == null ? Operation ?? "Работает над задачей" : Operation + " " + File; }
+    }
     public string ModelLabel { get { return string.Join(" / ", new[] { Model, Effort }.Where(x => !string.IsNullOrEmpty(x))); } }
 }
 
@@ -66,9 +69,12 @@ sealed class SessionActivity
     readonly Dictionary<string, Log> logs = new Dictionary<string, Log>();
     readonly Dictionary<int, Limit> knownLimits = new Dictionary<int, Limit>();
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
-    static readonly Regex PatchFiles = new Regex(@"^\*\*\* (?:Update|Add|Delete|Move to)(?: File)?: (.+)$", RegexOptions.Multiline);
-    static readonly Regex ScriptFiles = new Regex(@"(?:[\p{L}\p{N}_./\\-]+\.(?:tsx?|jsx?|mjs|cjs|py|cs|rs|go|java|lua|ps1|bat|cpp|h|html|css|json|toml|yaml|yml|md|sql|xml|sln|csproj))(?=$|[\s'""`),;])",
+    static readonly Regex PatchFiles = new Regex(@"(?:^|\r?\n|\\n)\*\*\* (Update|Add|Delete) File: ([^\r\n]+?)(?=\r?\n|\\r?\\n|\\n|$)");
+    static readonly Regex ScriptFiles = new Regex(@"(?:[\p{L}\p{N}_./\\-]+\.(?:tsx?|jsx?|mjs|cjs|py|cs|rs|go|java|lua|ps1|bat|c|cpp|h|hpp|html|css|json|toml|yaml|yml|md|sql|xml|sln|csproj))(?=$|[\s'""`),;])",
         RegexOptions.IgnoreCase);
+    static readonly Regex PowerShellWrite = new Regex(@"\b(?:Set|Add)-Content\s+-(?:LiteralPath|Path)\s+(?:""([^""]+)""|'([^']+)'|([^\s;|]+))",
+        RegexOptions.IgnoreCase);
+    static readonly Regex PythonWrite = new Regex(@"\bPath\(\s*['""]([^'""]+)['""]\s*\)\s*\.write_(?:text|bytes)\s*\(");
 
     public ActivitySnapshot Read()
     {
@@ -203,8 +209,8 @@ sealed class SessionActivity
                 else if (type == "sub_agent_activity" ||
                     (type != null && type.StartsWith("collab_", StringComparison.Ordinal)))
                     ReadAgents(turn, q, type);
-                else if (turn.Started > 0 && type == "item_completed")
-                    ReadCompleted(turn, Map(q, "item"));
+                else if (turn.Started > 0 && (type == "item_started" || type == "item_completed"))
+                    ReadChange(turn, Map(q, "item"));
                 break;
             case "response_item":
                 if (turn.Started > 0 && (type == "function_call" || type == "custom_tool_call"))
@@ -257,7 +263,7 @@ sealed class SessionActivity
         var patch = PatchFiles.Match(input);
         if (patch.Success)
         {
-            SetFile(turn, patch.Groups[1].Value);
+            SetFile(turn, patch.Groups[2].Value, ChangeLabel(patch.Groups[1].Value));
             return;
         }
         Dictionary<string, object> args = null;
@@ -268,29 +274,52 @@ sealed class SessionActivity
             catch (InvalidOperationException) { }
         }
         string path = Str(args, "file_path") ?? Str(args, "path");
-        if (path != null) SetFile(turn, path);
+        if (path != null)
+        {
+            string operation = Regex.IsMatch(name, "^(write|edit|update|replace|save)(?:_|$)", RegexOptions.IgnoreCase)
+                ? "Изменяет" : Regex.IsMatch(name, "^read(?:_|$)", RegexOptions.IgnoreCase) ? "Читает" : "Работает с";
+            SetFile(turn, path, operation);
+        }
         else if (name == "exec" || name == "exec_command" || name == "shell_command")
         {
-            var match = ScriptFiles.Match(Str(args, "cmd") ?? Str(args, "command") ?? input);
-            if (match.Success) SetFile(turn, match.Value);
+            var command = Str(args, "cmd") ?? Str(args, "command") ?? Str(args, "code") ?? input;
+            var write = PowerShellWrite.Match(command);
+            var python = PythonWrite.Match(command);
+            var match = ScriptFiles.Match(command);
+            if (write.Success) SetFile(turn, write.Groups.Cast<Group>().Skip(1).First(group => group.Success).Value, "Изменяет");
+            else if (python.Success) SetFile(turn, python.Groups[1].Value, "Изменяет");
+            else if (match.Success && turn.File == null) SetFile(turn, match.Value, "Работает с");
             else if (turn.File == null) turn.Operation = "Выполняет команду";
         }
     }
 
-    static void ReadCompleted(Turn turn, Dictionary<string, object> item)
+    static void ReadChange(Turn turn, Dictionary<string, object> item)
     {
         var type = Str(item, "type");
-        if (type != "patchApply" && type != "fileChange" && type != "patch_apply" && type != "file_change") return;
+        if (type != "FileChange" && type != "patchApply" && type != "fileChange" &&
+            type != "patch_apply" && type != "file_change") return;
         var changes = Map(item, "changes");
-        if (changes != null && changes.Count > 0) SetFile(turn, changes.Keys.First());
+        if (changes == null || changes.Count == 0) return;
+        var change = changes.First();
+        SetFile(turn, change.Key, ChangeLabel(Str(change.Value as Dictionary<string, object>, "type")));
     }
 
-    static void SetFile(Turn turn, string path)
+    static string ChangeLabel(string type)
+    {
+        if (string.Equals(type, "add", StringComparison.OrdinalIgnoreCase)) return "Создаёт";
+        if (string.Equals(type, "delete", StringComparison.OrdinalIgnoreCase)) return "Удаляет";
+        return "Изменяет";
+    }
+
+    static void SetFile(Turn turn, string path, string operation)
     {
         var parts = path.Trim().Replace('\\', '/').Split('/');
         string file = parts[parts.Length - 1];
-        if (file.Length > 0 && file.IndexOfAny(new[] { '\r', '\n', '*', '?', ':', '<', '>', '|' }) < 0)
+        if (file.Length > 0 && file.IndexOfAny(new[] { '\r', '\n', '*', '?', ':', '<', '>', '|', '"' }) < 0)
+        {
             turn.File = file;
+            turn.Operation = operation;
+        }
     }
 
     static void ReadLimits(Log log, Dictionary<string, object> data, long time)
