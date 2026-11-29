@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#18152b">
+  <meta name="description" content="Codex RPC показывает задачи Codex в профиле Discord. Приложение для Windows с настройками из трея.">
+  <title>Codex RPC — задачи Codex в Discord</title>
+  <link rel="icon" href="assets/rpc-brand.png" type="image/png">
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+  <header class="top wrap">
+    <a class="brand" href="./"><img src="assets/rpc-brand.png" alt="" width="37" height="37"> Codex RPC</a>
+    <nav aria-label="Навигация">
+      <a href="#setup">Установка</a>
+      <a href="#settings">Настройки</a>
+      <a href="https://github.com/AfonasGa/CodexRPC">GitHub</a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero wrap" aria-labelledby="title">
+      <div class="hero-copy">
+        <h1 id="title">Задачи Codex<br>в Discord</h1>
+        <p>Показывай проект, действие с файлом и время работы. Выбери, какие данные увидят друзья, в настройках из трея Windows.</p>
+        <div class="downloads">
+          <a class="download" href="https://github.com/AfonasGa/CodexRPC/releases/latest/download/CodexRPC.exe" aria-label="Скачать CodexRPC.exe для Windows">Скачать для Windows</a>
+          <a class="secondary" href="https://github.com/AfonasGa/CodexRPC/releases">Все версии</a>
+        </div>
+      </div>
+      <figure class="demo">
+        <div class="demo-orbit"></div>
+        <div class="discord-card">
+          <div class="activity-label">Текущая активность</div>
+          <div class="activity">
+            <div class="art">
+              <img src="assets/codex-preview.png" alt="" width="76" height="76">
+              <img class="model-icon" src="assets/chatgpt-white.png" alt="" width="28" height="28">
+            </div>
+            <div>
+              <strong>Codex</strong>
+              <div>CodexRPC · Изменяет Dashboard.cs</div>
+              <div class="limits">Осталось: 5ч 89% · 7д 95%</div>
+              <time datetime="PT4M18S">4:18</time>
+            </div>
+          </div>
+        </div>
+        <div class="model-caption">gpt-6.2 / high <span>1 субагент</span></div>
+        <figcaption>Пример карточки Discord</figcaption>
+      </figure>
+    </section>
+    <div class="body">
+      <section class="setup wrap" id="setup">
+        <h2>Запуск за три шага</h2>
+        <ol>
+          <li><strong>Скачай EXE</strong><span>Сохрани <code>CodexRPC.exe</code> в папке, где он будет лежать.</span></li>
+          <li><strong>Запусти приложение</strong><span>Открой настольные Discord и Codex, затем запусти EXE.</span></li>
+          <li><strong>Открой настройки</strong><span>Нажми любой кнопкой мыши по значку Codex RPC рядом с часами.</span></li>
+        </ol>
+      </section>
+      <section class="settings wrap" id="settings">
+        <div class="settings-copy">
+          <h2>Что показывать в Discord</h2>
+          <p>Посмотри, как будет выглядеть статус, и выбери поля, которые хочешь оставить в Discord.</p>
+          <ul>
+            <li>Имя проекта, действие с файлом и таймер</li>
+            <li>Модель, уровень рассуждения и субагенты</li>
+            <li>Лимиты, смена проектов и скрытие карточки между задачами</li>
+          </ul>
+          <p>Пауза и автозагрузка Windows доступны в той же панели.</p>
+        </div>
+        <figure class="settings-shot">
+          <a href="assets/settings.png"><img src="assets/settings.png" alt="Локальная панель Codex RPC с предпросмотром и переключателями полей Discord" width="1260" height="780" loading="lazy"></a>
+          <figcaption>Панель настроек Codex RPC</figcaption>
+        </figure>
+      </section>
+      <section class="questions wrap" aria-labelledby="help">
+        <h2 id="help">Если карточка не появилась</h2>
+        <p>Проверь, что открыт настольный Discord и в его настройках включён показ активности. Когда Codex закрыт, карточка скрывается, а значок в трее становится серым.</p>
+        <a href="https://github.com/AfonasGa/CodexRPC/issues">Сообщить о проблеме на GitHub</a>
+      </section>
+    </div>
+  </main>
+  <footer class="wrap">
+    <span>Codex RPC для Windows</span>
+    <a href="https://github.com/AfonasGa/CodexRPC#readme">Исходники и инструкция по сборке</a>
+  </footer>
+</body>
+</html>
