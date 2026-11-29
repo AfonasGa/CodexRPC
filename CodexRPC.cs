@@ -47,7 +47,7 @@ static class Program
 sealed class Tray : ApplicationContext
 {
     const string CodexArtworkUrl = "https://cdn.discordapp.com/app-icons/1576673497202163781/d3c9fd872c3bde0c63943fb1fdd45976.png";
-    const string ModelArtworkUrl = "https://raw.githubusercontent.com/AfonasGa/CodexRP/main/chatgpt-white.png";
+    const string ModelArtworkUrl = "https://raw.githubusercontent.com/AfonasGa/CodexRPC/main/chatgpt-white.png";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string SettingsKey = @"Software\CodexRPC";
     const string AppName = "Codex RPC";
