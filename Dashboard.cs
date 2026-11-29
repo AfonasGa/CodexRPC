@@ -21,11 +21,12 @@ sealed class PresenceOptions
     public bool Timer { get; set; }
     public bool Badge { get; set; }
     public bool Idle { get; set; }
+    public bool AutoUpdate { get; set; }
     public int Rotation { get; set; }
 
     public PresenceOptions()
     {
-        Project = File = Model = Agents = Limits = Timer = Badge = Idle = true;
+        Project = File = Model = Agents = Limits = Timer = Badge = Idle = AutoUpdate = true;
         Rotation = 15;
     }
 }

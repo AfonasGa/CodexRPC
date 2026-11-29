@@ -17,6 +17,13 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "--apply-update")
+        {
+            UpdatePackage.Apply(args);
+            return;
+        }
+        bool updated = args.Length == 2 && args[0] == "--updated";
+        if (updated) Task.Run(() => UpdatePackage.CleanHelper(args[1]));
         if (Array.IndexOf(args, "--status") >= 0)
         {
             var snapshot = new SessionActivity().Read();
@@ -35,7 +42,7 @@ static class Program
         {
             if (!first) return;
             Application.EnableVisualStyles();
-            using (var tray = new Tray(Array.IndexOf(args, "--no-autostart") < 0))
+            using (var tray = new Tray(!updated && Array.IndexOf(args, "--no-autostart") < 0))
             {
                 if (Array.IndexOf(args, "--settings") >= 0) tray.OpenDashboard();
                 Application.Run(tray);
@@ -73,6 +80,10 @@ sealed class Tray : ApplicationContext
     string status;
     bool startup;
     DateTime? exitAt;
+    DateTime checkedAfter;
+    DateTime panelUsed;
+    bool checkingUpdates;
+    DownloadedUpdate pendingUpdate;
     bool? wasRunning;
 
     public Tray(bool registerStartup, Func<bool> codexRunning = null)
@@ -141,6 +152,7 @@ sealed class Tray : ApplicationContext
         busy = true;
         try
         {
+            CheckForUpdate();
             bool running = codexRunning();
             if (wasRunning != running)
             {
@@ -151,12 +163,14 @@ sealed class Tray : ApplicationContext
             {
                 Disconnect(true);
                 latest = new ActivitySnapshot { Turns = new Turn[0], Limits = "" };
+                if (ApplyPendingUpdate()) return;
                 ShowStatus("Codex закрыт");
                 return;
             }
             var snapshot = await Task.Run(() => sessions.Read());
             if (stopping) return;
             latest = snapshot;
+            if (snapshot.Turns.Length == 0 && ApplyPendingUpdate()) return;
             if (paused)
             {
                 ShowStatus("На паузе");
@@ -195,7 +209,7 @@ sealed class Tray : ApplicationContext
 
             var activity = BuildPresence(snapshot, projectIndex, options);
             string key = new JavaScriptSerializer().Serialize(activity);
-            if (key != published && now >= nextPublish)
+            if (key != published && (activity == null || now >= nextPublish))
             {
                 if (activity != null || published != null) discord.SetActivity(activity);
                 published = key;
@@ -218,6 +232,39 @@ sealed class Tray : ApplicationContext
         return processes.Length > 0;
     }
 
+    async void CheckForUpdate()
+    {
+        if (!options.AutoUpdate || checkingUpdates || pendingUpdate != null || DateTime.UtcNow < checkedAfter) return;
+        checkingUpdates = true;
+        checkedAfter = DateTime.UtcNow.AddHours(6);
+        try
+        {
+            var download = await Task.Run(() => UpdatePackage.DownloadNewVersion());
+            if (options.AutoUpdate && !stopping) pendingUpdate = download;
+            else UpdatePackage.Delete(download == null ? null : download.Path);
+        }
+        catch (Exception) { checkedAfter = DateTime.UtcNow.AddHours(1); }
+        finally { checkingUpdates = false; }
+    }
+
+    bool ApplyPendingUpdate()
+    {
+        if (!options.AutoUpdate || pendingUpdate == null || DateTime.UtcNow < panelUsed.AddSeconds(10)) return false;
+        try
+        {
+            UpdatePackage.Launch(pendingUpdate, Application.ExecutablePath);
+            pendingUpdate = null;
+            ExitThread();
+            return true;
+        }
+        catch (Exception)
+        {
+            UpdatePackage.Delete(pendingUpdate.Path);
+            pendingUpdate = null;
+            return false;
+        }
+    }
+
     public void OpenDashboard()
     {
         try
@@ -233,6 +280,7 @@ sealed class Tray : ApplicationContext
 
     string DashboardUrl()
     {
+        panelUsed = DateTime.UtcNow;
         if (dashboard == null)
             dashboard = new Dashboard((route, body) =>
                 (string)dispatcher.Invoke(new Func<string>(() => DashboardRequest(route, body))));
@@ -241,6 +289,7 @@ sealed class Tray : ApplicationContext
 
     string DashboardRequest(string route, string body)
     {
+        panelUsed = DateTime.UtcNow;
         var json = new JavaScriptSerializer();
         if (route == "/api/exit")
         {
@@ -260,6 +309,15 @@ sealed class Tray : ApplicationContext
             }
             if (options.Rotation != data.Options.Rotation)
                 nextProject = DateTime.UtcNow.AddSeconds(data.Options.Rotation);
+            if (options.AutoUpdate != data.Options.AutoUpdate)
+            {
+                if (data.Options.AutoUpdate) checkedAfter = DateTime.MinValue;
+                else
+                {
+                    UpdatePackage.Delete(pendingUpdate == null ? null : pendingUpdate.Path);
+                    pendingUpdate = null;
+                }
+            }
             options = data.Options;
             if (paused != data.Paused)
             {
@@ -361,6 +419,7 @@ sealed class Tray : ApplicationContext
             timer.Dispose();
             icon.Dispose();
             if (dashboard != null) dashboard.Dispose();
+            UpdatePackage.Delete(pendingUpdate == null ? null : pendingUpdate.Path);
             dispatcher.Dispose();
             if (artwork != null) artwork.Dispose();
             inactiveArtwork.Dispose();

@@ -7,7 +7,7 @@ const exit = document.querySelector("#exit");
 const feedback = document.querySelector("#feedback");
 const preview = document.querySelector(".activity");
 const badge = document.querySelector("#badge");
-const options = ["Project", "File", "Model", "Agents", "Limits", "Timer", "Badge", "Idle"];
+const options = ["Project", "File", "Model", "Agents", "Limits", "Timer", "Badge", "AutoUpdate"];
 const example = { project: "CodexRPC", work: "Изменяет file.c", model: "gpt-6.2 / high", agents: 2, limits: "5ч 89% · 7д 95%" };
 const fields = form.elements;
 let state;
@@ -29,6 +29,7 @@ function readForm() {
     Paused: fields.paused.checked,
     Options: {
       ...Object.fromEntries(options.map(name => [name, fields[name.toLowerCase()].checked])),
+      Idle: !fields.hideIdle.checked,
       Rotation: Number(fields.rotation.value)
     }
   };
@@ -36,6 +37,7 @@ function readForm() {
 
 function writeForm(data) {
   for (const name of options) fields[name.toLowerCase()].checked = data.options[name];
+  fields.hideIdle.checked = !data.options.Idle;
   fields.rotation.value = data.options.Rotation;
   fields.startup.checked = data.startup;
   fields.paused.checked = data.paused;

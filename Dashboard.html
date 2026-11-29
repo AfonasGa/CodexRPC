@@ -55,7 +55,7 @@
             <label><input type="checkbox" name="limits"> Остаток лимитов</label>
             <label><input type="checkbox" name="timer"> Таймер задачи</label>
             <label><input type="checkbox" name="badge"> Значок ChatGPT</label>
-            <label><input type="checkbox" name="idle"> Статус ожидания</label>
+            <label><input type="checkbox" name="hideIdle"> Скрывать без активной задачи</label>
           </div>
         </section>
         <section class="settings-section behavior" aria-labelledby="behavior-title">
@@ -63,6 +63,7 @@
           <label class="interval" for="rotation">Смена проектов <span><input id="rotation" name="rotation" type="number" min="10" max="120" step="1" required> сек.</span></label>
           <label class="control"><input type="checkbox" name="paused"> Пауза RPC</label>
           <label class="control"><input type="checkbox" name="startup"> Запускать вместе с Windows</label>
+          <label class="control"><input type="checkbox" name="autoupdate"> Обновлять автоматически</label>
         </section>
         <div class="actions">
           <button type="submit" id="save" disabled>Сохранить настройки</button>
