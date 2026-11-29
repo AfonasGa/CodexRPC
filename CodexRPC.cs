@@ -36,7 +36,10 @@ static class Program
             if (!first) return;
             Application.EnableVisualStyles();
             using (var tray = new Tray(Array.IndexOf(args, "--no-autostart") < 0))
+            {
+                if (Array.IndexOf(args, "--settings") >= 0) tray.OpenDashboard();
                 Application.Run(tray);
+            }
         }
     }
 }
@@ -52,12 +55,6 @@ sealed class Tray : ApplicationContext
     readonly Icon artwork;
     readonly Icon inactiveArtwork;
     readonly Func<bool> codexRunning;
-    readonly ContextMenuStrip menu = new ContextMenuStrip();
-    readonly ToolStripMenuItem status = new ToolStripMenuItem { Enabled = false };
-    readonly ToolStripMenuItem projects = new ToolStripMenuItem("Активные проекты");
-    readonly ToolStripMenuItem limits = new ToolStripMenuItem { Enabled = false };
-    readonly ToolStripMenuItem pause = new ToolStripMenuItem("Приостановить RPC");
-    readonly ToolStripMenuItem startup = new ToolStripMenuItem("Запускать вместе с Windows");
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 1000 };
     readonly SessionActivity sessions = new SessionActivity();
     DiscordPipe discord;
@@ -69,7 +66,13 @@ sealed class Tray : ApplicationContext
     DateTime nextProject;
     int projectIndex;
     string projectList;
-    string menuSnapshot;
+    readonly Control dispatcher = new Control();
+    Dashboard dashboard;
+    PresenceOptions options = new PresenceOptions();
+    ActivitySnapshot latest = new ActivitySnapshot { Turns = new Turn[0], Limits = "" };
+    string status;
+    bool startup;
+    DateTime? exitAt;
     bool? wasRunning;
 
     public Tray(bool registerStartup, Func<bool> codexRunning = null)
@@ -79,35 +82,25 @@ sealed class Tray : ApplicationContext
         using (var source = typeof(Tray).Assembly.GetManifestResourceStream("InactiveTrayIcon"))
             inactiveArtwork = new Icon(source, SystemInformation.SmallIconSize);
         wasRunning = this.codexRunning();
-        icon = new NotifyIcon {
-            Icon = wasRunning.Value ? artwork ?? SystemIcons.Application : inactiveArtwork,
-            ContextMenuStrip = menu
-        };
-        menu.Items.AddRange(new ToolStripItem[] {
-            status, projects, limits, new ToolStripSeparator(), pause, startup, new ToolStripSeparator(),
-            new ToolStripMenuItem("Выход", null, (sender, args) => ExitThread())
-        });
-        pause.Click += (sender, args) =>
+        icon = new NotifyIcon { Icon = wasRunning.Value ? artwork ?? SystemIcons.Application : inactiveArtwork };
+        icon.MouseClick += (sender, args) =>
         {
-            paused = !paused;
-            pause.Text = paused ? "Возобновить RPC" : "Приостановить RPC";
-            if (paused)
-            {
-                Disconnect(true);
-                ShowStatus("На паузе");
-            }
-            else
-            {
-                ShowStatus("Подключение к Discord…");
-            }
+            if (args.Button == MouseButtons.Left || args.Button == MouseButtons.Right) OpenDashboard();
         };
-        startup.Click += (sender, args) => SetStartup(!startup.Checked);
+        dispatcher.CreateControl();
         try
         {
             using (var settings = Registry.CurrentUser.OpenSubKey(SettingsKey))
             using (var run = Registry.CurrentUser.OpenSubKey(RunKey))
             {
-                startup.Checked = run != null && run.GetValue(AppName) != null;
+                startup = run != null && run.GetValue(AppName) != null;
+                paused = settings != null && Equals(settings.GetValue("Paused"), 1);
+                var saved = settings == null ? null : settings.GetValue("PresenceOptions") as string;
+                if (saved != null)
+                {
+                    options = new JavaScriptSerializer().Deserialize<PresenceOptions>(saved) ?? options;
+                    options.Rotation = Math.Max(10, Math.Min(120, options.Rotation));
+                }
                 if (registerStartup && (int)(settings == null ? 0 : settings.GetValue("StartupDisabled", 0)) == 0)
                     SetStartup(true);
             }
@@ -119,7 +112,7 @@ sealed class Tray : ApplicationContext
         timer.Start();
     }
 
-    void SetStartup(bool enabled)
+    void SetStartup(bool enabled, bool report = true)
     {
         try
         {
@@ -128,11 +121,11 @@ sealed class Tray : ApplicationContext
             {
                 if (enabled) run.SetValue(AppName, "\"" + Application.ExecutablePath + "\"");
                 else run.DeleteValue(AppName, false);
-                startup.Checked = enabled;
+                startup = enabled;
                 settings.SetValue("StartupDisabled", enabled ? 0 : 1, RegistryValueKind.DWord);
             }
         }
-        catch (Exception error) { StartupError(error); }
+        catch (Exception error) { if (!report) throw; StartupError(error); }
     }
 
     static void StartupError(Exception error)
@@ -143,6 +136,7 @@ sealed class Tray : ApplicationContext
 
     async void Update(object sender, EventArgs args)
     {
+        if (exitAt.HasValue && DateTime.UtcNow >= exitAt.Value) { ExitThread(); return; }
         if (busy || stopping) return;
         busy = true;
         try
@@ -156,18 +150,32 @@ sealed class Tray : ApplicationContext
             if (!running)
             {
                 Disconnect(true);
-                ShowProjects(new ActivitySnapshot { Turns = new Turn[0], Limits = "" });
+                latest = new ActivitySnapshot { Turns = new Turn[0], Limits = "" };
                 ShowStatus("Codex закрыт");
                 return;
             }
+            var snapshot = await Task.Run(() => sessions.Read());
+            if (stopping) return;
+            latest = snapshot;
             if (paused)
             {
                 ShowStatus("На паузе");
                 return;
             }
-            var snapshot = await Task.Run(() => sessions.Read());
-            if (stopping || paused) return;
-            ShowProjects(snapshot);
+            var now = DateTime.UtcNow;
+            var turns = snapshot.Turns;
+            string list = string.Join("\n", turns.Select(turn => turn.Folder ?? turn.Id));
+            if (list != projectList)
+            {
+                projectList = list;
+                projectIndex = 0;
+                nextProject = now.AddSeconds(options.Rotation);
+            }
+            else if (turns.Length > 1 && now >= nextProject)
+            {
+                projectIndex = (projectIndex + 1) % turns.Length;
+                nextProject = now.AddSeconds(options.Rotation);
+            }
             if (discord == null || !discord.Connected)
             {
                 Disconnect(false);
@@ -185,25 +193,11 @@ sealed class Tray : ApplicationContext
                 }
             }
 
-            var now = DateTime.UtcNow;
-            var turns = snapshot.Turns;
-            string list = string.Join("\n", turns.Select(turn => turn.Folder ?? turn.Id));
-            if (list != projectList)
-            {
-                projectList = list;
-                projectIndex = 0;
-                nextProject = now.AddSeconds(15);
-            }
-            else if (turns.Length > 1 && now >= nextProject)
-            {
-                projectIndex = (projectIndex + 1) % turns.Length;
-                nextProject = now.AddSeconds(15);
-            }
-            var activity = BuildPresence(snapshot, projectIndex);
+            var activity = BuildPresence(snapshot, projectIndex, options);
             string key = new JavaScriptSerializer().Serialize(activity);
             if (key != published && now >= nextPublish)
             {
-                discord.SetActivity(activity);
+                if (activity != null || published != null) discord.SetActivity(activity);
                 published = key;
                 nextPublish = now.AddSeconds(5);
             }
@@ -224,60 +218,101 @@ sealed class Tray : ApplicationContext
         return processes.Length > 0;
     }
 
-    void ShowProjects(ActivitySnapshot snapshot)
+    public void OpenDashboard()
     {
-        limits.Text = string.IsNullOrEmpty(snapshot.Limits) ? "Лимиты: нет данных" : "Осталось: " + snapshot.Limits;
-        projects.Enabled = snapshot.Turns.Length > 0;
-        projects.Text = "Активные проекты (" + snapshot.Turns.Length + ")";
-        var labels = snapshot.Turns.Select(turn =>
+        try
         {
-            var elapsed = TimeSpan.FromSeconds(Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeSeconds() - turn.Started));
-            string time = (int)elapsed.TotalHours + ":" + elapsed.Minutes.ToString("00") + ":" + elapsed.Seconds.ToString("00");
-            return new[] { turn.Project, turn.Folder, turn.Work, turn.ModelLabel, "Субагенты: " + turn.ActiveAgents, time };
-        }).ToArray();
-        string signature = string.Join("\n", labels.Select(values => string.Join("\t", values.Take(5))));
-        if (signature != menuSnapshot)
-        {
-            foreach (ToolStripItem item in projects.DropDownItems.Cast<ToolStripItem>().ToArray())
-            {
-                projects.DropDownItems.Remove(item);
-                item.Dispose();
-            }
-            foreach (var row in labels)
-            {
-                var item = new ToolStripMenuItem(EscapeMenu(row[0])) { ToolTipText = row[1] };
-                item.DropDownItems.AddRange(row.Skip(2).Select(line => new ToolStripMenuItem(EscapeMenu(line))
-                    { Enabled = false, Visible = !string.IsNullOrEmpty(line) }).ToArray());
-                projects.DropDownItems.Add(item);
-            }
-            menuSnapshot = signature;
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(DashboardUrl()) { UseShellExecute = true });
         }
-        for (int i = 0; i < labels.Length; i++)
-            ((ToolStripMenuItem)projects.DropDownItems[i]).DropDownItems[3].Text = labels[i][5];
+        catch (Exception error)
+        {
+            MessageBox.Show("Не удалось открыть настройки.\n" + error.Message, AppName,
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
-    static string EscapeMenu(string text) { return text.Replace("&", "&&"); }
+    string DashboardUrl()
+    {
+        if (dashboard == null)
+            dashboard = new Dashboard((route, body) =>
+                (string)dispatcher.Invoke(new Func<string>(() => DashboardRequest(route, body))));
+        return dashboard.Url;
+    }
 
-    static Dictionary<string, object> BuildPresence(ActivitySnapshot snapshot, int index)
+    string DashboardRequest(string route, string body)
+    {
+        var json = new JavaScriptSerializer();
+        if (route == "/api/exit")
+        {
+            exitAt = DateTime.UtcNow.AddMilliseconds(300);
+            return "{}";
+        }
+        if (route == "/api/settings")
+        {
+            var data = json.Deserialize<DashboardSettings>(body);
+            if (data == null || data.Options == null || data.Options.Rotation < 10 || data.Options.Rotation > 120)
+                throw new ArgumentException("Invalid settings.");
+            if (data.Startup != startup) SetStartup(data.Startup, false);
+            using (var settings = Registry.CurrentUser.CreateSubKey(SettingsKey))
+            {
+                settings.SetValue("PresenceOptions", json.Serialize(data.Options), RegistryValueKind.String);
+                settings.SetValue("Paused", data.Paused ? 1 : 0, RegistryValueKind.DWord);
+            }
+            if (options.Rotation != data.Options.Rotation)
+                nextProject = DateTime.UtcNow.AddSeconds(data.Options.Rotation);
+            options = data.Options;
+            if (paused != data.Paused)
+            {
+                paused = data.Paused;
+                if (paused) Disconnect(true);
+            }
+        }
+        int current = latest.Turns.Length == 0 ? 0 : projectIndex % latest.Turns.Length;
+        var turn = latest.Turns.Length == 0 ? null : latest.Turns[current];
+        return json.Serialize(new {
+            status, startup, paused, options, current,
+            projects = latest.Turns.Select(project => project.Project).ToArray(),
+            live = turn == null ? null : new { project = turn.Project, work = turn.Work, model = turn.ModelLabel,
+                agents = turn.ActiveAgents, started = turn.Started, limits = latest.Limits }
+        });
+    }
+
+    sealed class DashboardSettings
+    {
+        public bool Startup { get; set; }
+        public bool Paused { get; set; }
+        public PresenceOptions Options { get; set; }
+    }
+
+    static Dictionary<string, object> BuildPresence(ActivitySnapshot snapshot, int index, PresenceOptions options)
     {
         var activity = new Dictionary<string, object> { { "instance", false } };
         if (snapshot.Turns.Length == 0)
         {
+            if (!options.Idle) return null;
             activity["details"] = "Ожидает задачу";
-            if (snapshot.Limits.Length > 0) activity["state"] = "Осталось: " + snapshot.Limits;
+            if (options.Limits && snapshot.Limits.Length > 0) activity["state"] = "Осталось: " + snapshot.Limits;
             return activity;
         }
         var turn = snapshot.Turns[index];
-        string position = snapshot.Turns.Length > 1 ? " [" + (index + 1) + "/" + snapshot.Turns.Length + "]" : "";
-        activity["details"] = TrimText(turn.Project, 52) + position + " · " + TrimText(turn.Work, 60);
-        activity["state"] = snapshot.Limits.Length > 0 ? "Осталось: " + snapshot.Limits : "Лимиты: нет данных";
-        activity["assets"] = new Dictionary<string, object> {
-            { "large_image", CodexArtworkUrl },
-            { "small_image", ModelArtworkUrl },
-            { "small_text", TrimText(string.IsNullOrEmpty(turn.ModelLabel) ? "Модель: нет данных" :
-                "Модель: " + turn.ModelLabel, 99) + " · Субагенты: " + turn.ActiveAgents }
-        };
-        activity["timestamps"] = new { start = turn.Started };
+        string position = options.Project && snapshot.Turns.Length > 1
+            ? " [" + (index + 1) + "/" + snapshot.Turns.Length + "]" : "";
+        var work = options.File ? turn.Work : "Работает над задачей";
+        activity["details"] = options.Project ? TrimText(turn.Project, 52) + position + " · " + TrimText(work, 60) : TrimText(work, 96);
+        string limits = options.Limits && snapshot.Limits.Length > 0 ? "Осталось: " + snapshot.Limits : "";
+        string model = options.Model ? (string.IsNullOrEmpty(turn.ModelLabel) ? "Модель: нет данных" : "Модель: " + turn.ModelLabel) : "";
+        string agents = options.Agents ? "Субагенты: " + turn.ActiveAgents : "";
+        string metadata = string.Join(" · ", new[] { TrimText(model, 65), agents }.Where(part => part.Length > 0));
+        var assets = new Dictionary<string, object> { { "large_image", CodexArtworkUrl } };
+        if (options.Badge && metadata.Length > 0)
+        {
+            assets["small_image"] = ModelArtworkUrl;
+            assets["small_text"] = metadata;
+        }
+        var state = string.Join(" · ", new[] { options.Badge ? "" : metadata, limits }.Where(part => part.Length > 0));
+        if (state.Length > 0) activity["state"] = TrimText(state, 125);
+        activity["assets"] = assets;
+        if (options.Timer) activity["timestamps"] = new { start = turn.Started };
         return activity;
     }
 
@@ -291,8 +326,8 @@ sealed class Tray : ApplicationContext
 
     void ShowStatus(string text)
     {
-        if (status.Text == text) return;
-        status.Text = text;
+        if (status == text) return;
+        status = text;
         icon.Text = AppName + " · " + text;
     }
 
@@ -325,7 +360,8 @@ sealed class Tray : ApplicationContext
         {
             timer.Dispose();
             icon.Dispose();
-            menu.Dispose();
+            if (dashboard != null) dashboard.Dispose();
+            dispatcher.Dispose();
             if (artwork != null) artwork.Dispose();
             inactiveArtwork.Dispose();
         }

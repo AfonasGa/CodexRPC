@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Настройки Codex RPC</title>
+  <link rel="icon" href="/brand.png">
+  <link rel="stylesheet" href="/panel.css">
+  <script src="/panel.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><img src="/brand.png" alt="" width="34" height="34"> Codex RPC</div>
+    <div class="connection" id="connection">Подключение к приложению</div>
+  </header>
+  <main>
+    <h1>Настройки <span>RPC</span></h1>
+    <div class="workspace">
+      <section class="preview" aria-labelledby="preview-title">
+        <div class="preview-head">
+          <h2 id="preview-title">Предпросмотр</h2>
+          <span class="preview-kind" id="preview-kind">Пример</span>
+        </div>
+        <div class="stage">
+          <div class="activity">
+            <div class="art">
+              <img class="main-art" src="/codex.png" width="74" height="74" alt="">
+              <button id="badge" class="badge" type="button" aria-label="Модель и субагенты" aria-describedby="badge-info">
+                <img src="/chatgpt.png" width="28" height="28" alt="">
+              </button>
+              <div class="tooltip" id="badge-info" role="tooltip"></div>
+            </div>
+            <div class="activity-copy">
+              <strong>Codex</strong>
+              <div id="details"></div>
+              <div id="metadata"></div>
+              <time id="clock"></time>
+            </div>
+          </div>
+          <p class="empty" id="empty" hidden>Карточка скрыта</p>
+        </div>
+        <div class="project-area">
+          <h3>Активные проекты</h3>
+          <ul id="projects"></ul>
+        </div>
+      </section>
+      <form id="settings">
+        <section class="settings-section" aria-labelledby="fields-title">
+          <h2 id="fields-title">В карточке Discord</h2>
+          <div class="switches">
+            <label><input type="checkbox" name="project"> Имя проекта</label>
+            <label><input type="checkbox" name="file"> Действие с файлом</label>
+            <label><input type="checkbox" name="model"> Модель и рассуждение</label>
+            <label><input type="checkbox" name="agents"> Число субагентов</label>
+            <label><input type="checkbox" name="limits"> Остаток лимитов</label>
+            <label><input type="checkbox" name="timer"> Таймер задачи</label>
+            <label><input type="checkbox" name="badge"> Значок ChatGPT</label>
+            <label><input type="checkbox" name="idle"> Статус ожидания</label>
+          </div>
+        </section>
+        <section class="settings-section behavior" aria-labelledby="behavior-title">
+          <h2 id="behavior-title">Работа приложения</h2>
+          <label class="interval" for="rotation">Смена проектов <span><input id="rotation" name="rotation" type="number" min="10" max="120" step="1" required> сек.</span></label>
+          <label class="control"><input type="checkbox" name="paused"> Пауза RPC</label>
+          <label class="control"><input type="checkbox" name="startup"> Запускать вместе с Windows</label>
+        </section>
+        <div class="actions">
+          <button type="submit" id="save" disabled>Сохранить настройки</button>
+          <button type="button" class="quiet" id="exit" disabled>Выйти из RPC</button>
+        </div>
+        <p id="feedback" class="feedback" role="status"></p>
+      </form>
+    </div>
+  </main>
+</body>
+</html>
