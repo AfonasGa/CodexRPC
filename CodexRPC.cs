@@ -58,6 +58,7 @@ sealed class Tray : ApplicationContext
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string SettingsKey = @"Software\CodexRPC";
     const string AppName = "Codex RPC";
+    const string ToolDownloadUrl = "https://github.com/AfonasGa/CodexTool/releases/latest/download/CodexTool.exe";
     readonly NotifyIcon icon;
     readonly Icon artwork;
     readonly Icon inactiveArtwork;
@@ -344,7 +345,10 @@ sealed class Tray : ApplicationContext
 
     static Dictionary<string, object> BuildPresence(ActivitySnapshot snapshot, int index, PresenceOptions options)
     {
-        var activity = new Dictionary<string, object> { { "instance", false } };
+        var activity = new Dictionary<string, object> {
+            { "instance", false },
+            { "buttons", new[] { new { label = "Скачать Codex Tool", url = ToolDownloadUrl } } }
+        };
         if (snapshot.Turns.Length == 0)
         {
             if (!options.Idle) return null;

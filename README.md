@@ -2,6 +2,8 @@
 
 Задачи Codex в твоём профиле Discord. Приложение для Windows показывает проект, действие с файлом и таймер. Настройки открываются из трея.
 
+Discord-статус также доступен в [Codex Tool](https://github.com/AfonasGa/CodexTool). В новой утилите есть защита от сна Windows и ручная проверка обновлений.
+
 [Скачать CodexRPC.exe](https://github.com/AfonasGa/CodexRPC/releases/latest/download/CodexRPC.exe) · [Сайт](https://afonasga.github.io/CodexRPC/) · [Все релизы](https://github.com/AfonasGa/CodexRPC/releases)
 
 ![Панель Codex RPC с предпросмотром карточки Discord и настройками](https://afonasga.github.io/CodexRPC/assets/settings.png)

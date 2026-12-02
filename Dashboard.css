@@ -49,6 +49,8 @@ h1 {
   overflow: hidden;
   box-shadow: 0 16px 42px #2e1c6510;
 }
+.tool-promo { margin: -12px 0 22px; }
+.tool-promo a { color: var(--purple); font-weight: 680; text-underline-offset: 3px; }
 .preview { padding: 29px; background: #f3eefc; border-right: 1px solid var(--line); }
 .preview-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
 h2 { font-size: 19px; line-height: 1.25; letter-spacing: -.025em; }

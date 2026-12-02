@@ -78,11 +78,16 @@ async function getActivity() {
   for (const file of turns.keys()) {
     if (!seen.has(file)) turns.delete(file);
   }
-  if (!started) return { details: 'Ожидает задачу', instance: false };
+  const buttons = [{
+    label: 'Скачать Codex Tool',
+    url: 'https://github.com/AfonasGa/CodexTool/releases/latest/download/CodexTool.exe',
+  }];
+  if (!started) return { details: 'Ожидает задачу', instance: false, buttons };
   return {
     details: 'Работает над задачей',
     timestamps: { start: Math.floor(started / 1000) },
     instance: false,
+    buttons,
   };
 }
 
