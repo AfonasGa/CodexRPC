@@ -5,7 +5,7 @@ $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 
 Push-Location -LiteralPath $PSScriptRoot
 try {
-    $sources = @('CodexRPC.cs', 'SessionActivity.cs', 'Dashboard.cs', 'Updater.cs')
+    $sources = @('CodexRPC.cs', 'SessionActivity.cs', 'Dashboard.cs', 'Updater.cs', 'UpdateSplash.cs')
     $resources = @(
         '/resource:CodexRPC.Inactive.ico,InactiveTrayIcon',
         '/resource:Dashboard.html,Dashboard.html',

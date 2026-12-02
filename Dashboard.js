@@ -104,6 +104,7 @@ function online(data) {
   if (!dirty) writeForm(state);
   connection.textContent = state.status;
   connection.dataset.online = "true";
+  document.querySelector("#startup-status").textContent = data.startupStatus;
   save.disabled = !dirty || writing;
   exit.disabled = writing;
   render();

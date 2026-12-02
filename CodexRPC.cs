@@ -42,8 +42,9 @@ static class Program
         {
             if (!first) return;
             Application.EnableVisualStyles();
-            using (var tray = new Tray(!updated && Array.IndexOf(args, "--no-autostart") < 0))
+            using (var tray = new Tray(Array.IndexOf(args, "--no-autostart") < 0))
             {
+                if (updated) tray.ShowUpdateSplash();
                 if (Array.IndexOf(args, "--settings") >= 0) tray.OpenDashboard();
                 Application.Run(tray);
             }
@@ -56,6 +57,7 @@ sealed class Tray : ApplicationContext
     const string CodexArtworkUrl = "https://cdn.discordapp.com/app-icons/1576673497202163781/d3c9fd872c3bde0c63943fb1fdd45976.png";
     const string ModelArtworkUrl = "https://raw.githubusercontent.com/AfonasGa/CodexRPC/main/chatgpt-white.png";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string StartupApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     const string SettingsKey = @"Software\CodexRPC";
     const string AppName = "Codex RPC";
     const string ToolDownloadUrl = "https://github.com/AfonasGa/CodexTool/releases/latest/download/CodexTool.exe";
@@ -80,6 +82,7 @@ sealed class Tray : ApplicationContext
     ActivitySnapshot latest = new ActivitySnapshot { Turns = new Turn[0], Limits = "" };
     string status;
     bool startup;
+    UpdateSplash splash;
     DateTime? exitAt;
     DateTime checkedAfter;
     DateTime panelUsed;
@@ -105,16 +108,16 @@ sealed class Tray : ApplicationContext
             using (var settings = Registry.CurrentUser.OpenSubKey(SettingsKey))
             using (var run = Registry.CurrentUser.OpenSubKey(RunKey))
             {
-                startup = run != null && run.GetValue(AppName) != null;
+                startup = run != null && Equals(run.GetValue(AppName), StartupCommand) && !StartupBlocked();
                 paused = settings != null && Equals(settings.GetValue("Paused"), 1);
+                if (registerStartup && !string.Equals(Convert.ToString(settings == null ? null : settings.GetValue("StartupDisabled")), "1"))
+                    SetStartup(true);
                 var saved = settings == null ? null : settings.GetValue("PresenceOptions") as string;
                 if (saved != null)
                 {
                     options = new JavaScriptSerializer().Deserialize<PresenceOptions>(saved) ?? options;
                     options.Rotation = Math.Max(10, Math.Min(120, options.Rotation));
                 }
-                if (registerStartup && (int)(settings == null ? 0 : settings.GetValue("StartupDisabled", 0)) == 0)
-                    SetStartup(true);
             }
         }
         catch (Exception error) { StartupError(error); }
@@ -131,13 +134,50 @@ sealed class Tray : ApplicationContext
             using (var run = Registry.CurrentUser.CreateSubKey(RunKey))
             using (var settings = Registry.CurrentUser.CreateSubKey(SettingsKey))
             {
-                if (enabled) run.SetValue(AppName, "\"" + Application.ExecutablePath + "\"");
+                if (enabled)
+                {
+                    if (!Equals(run.GetValue(AppName), StartupCommand)) run.SetValue(AppName, StartupCommand);
+                    if (!report && StartupBlocked())
+                        using (var approved = Registry.CurrentUser.OpenSubKey(StartupApprovedKey, true))
+                            if (approved != null) approved.DeleteValue(AppName, false);
+                }
                 else run.DeleteValue(AppName, false);
-                startup = enabled;
+                startup = enabled && !StartupBlocked();
                 settings.SetValue("StartupDisabled", enabled ? 0 : 1, RegistryValueKind.DWord);
             }
         }
         catch (Exception error) { if (!report) throw; StartupError(error); }
+    }
+
+    static string StartupCommand { get { return "\"" + Application.ExecutablePath + "\""; } }
+
+    static bool StartupBlocked()
+    {
+        using (var approved = Registry.CurrentUser.OpenSubKey(StartupApprovedKey))
+        {
+            var value = approved == null ? null : approved.GetValue(AppName) as byte[];
+            return value != null && value.Length > 0 && (value[0] & 1) != 0;
+        }
+    }
+
+    string StartupStatus()
+    {
+        using (var run = Registry.CurrentUser.OpenSubKey(RunKey))
+        {
+            var command = run == null ? null : run.GetValue(AppName);
+            if (command == null) return "Автозагрузка выключена.";
+            if (!Equals(command, StartupCommand)) return "Автозагрузка указывает на другую копию. Включи её для этой версии.";
+            if (StartupBlocked()) return "Автозагрузка отключена в Windows. Включи переключатель, чтобы восстановить её.";
+            return "Windows запустит эту копию при входе.";
+        }
+    }
+
+    public void ShowUpdateSplash()
+    {
+        splash = new UpdateSplash(typeof(Tray).Assembly.GetName().Version.ToString(3), ToolDownloadUrl);
+        splash.FormClosed += (sender, args) => splash = null;
+        splash.Show();
+        splash.Activate();
     }
 
     static void StartupError(Exception error)
@@ -292,6 +332,8 @@ sealed class Tray : ApplicationContext
     {
         panelUsed = DateTime.UtcNow;
         var json = new JavaScriptSerializer();
+        using (var run = Registry.CurrentUser.OpenSubKey(RunKey))
+            startup = run != null && Equals(run.GetValue(AppName), StartupCommand) && !StartupBlocked();
         if (route == "/api/exit")
         {
             exitAt = DateTime.UtcNow.AddMilliseconds(300);
@@ -329,7 +371,7 @@ sealed class Tray : ApplicationContext
         int current = latest.Turns.Length == 0 ? 0 : projectIndex % latest.Turns.Length;
         var turn = latest.Turns.Length == 0 ? null : latest.Turns[current];
         return json.Serialize(new {
-            status, startup, paused, options, current,
+            status, startup, paused, options, current, startupStatus = StartupStatus(),
             projects = latest.Turns.Select(project => project.Project).ToArray(),
             live = turn == null ? null : new { project = turn.Project, work = turn.Work, model = turn.ModelLabel,
                 agents = turn.ActiveAgents, started = turn.Started, limits = latest.Limits }
@@ -423,6 +465,7 @@ sealed class Tray : ApplicationContext
             timer.Dispose();
             icon.Dispose();
             if (dashboard != null) dashboard.Dispose();
+            if (splash != null) splash.Dispose();
             UpdatePackage.Delete(pendingUpdate == null ? null : pendingUpdate.Path);
             dispatcher.Dispose();
             if (artwork != null) artwork.Dispose();
